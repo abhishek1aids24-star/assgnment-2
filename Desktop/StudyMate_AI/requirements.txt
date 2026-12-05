@@ -1,0 +1,16 @@
+# Recommended runtime: Python 3.12 (CrewAI currently supports Python >=3.10 and <3.14).
+crewai[litellm]>=1.15.46,<1.16
+langgraph>=1.2,<1.3
+langgraph-checkpoint-sqlite>=3.1.3,<3.2
+chromadb>=0.5,<2.0
+sentence-transformers>=3.0,<6.0
+pypdf>=5.0,<7.0
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+streamlit>=1.40,<2.0
+requests>=2.32,<3.0
+httpx>=0.27,<1.0
+python-dotenv>=1.0,<2.0
+python-multipart>=0.0.9,<1.0
+pydantic>=2.7,<3.0
+pytest>=8,<10

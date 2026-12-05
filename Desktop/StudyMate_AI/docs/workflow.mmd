@@ -1,0 +1,25 @@
+flowchart TD
+    A([Student request / n8n Generate Webhook]) --> B[FastAPI API creates request ID]
+    B --> C[RAG: read PDF / MD / TXT, chunk and retrieve from ChromaDB]
+    C --> D[Separate Subject Specialist process via A2A 1.0 JSON-RPC SendMessage]
+    D --> E[LangGraph shared state: evidence + A2A review]
+    E --> F[ CrewAI Content Analyst ]
+    F --> G[ CrewAI Quiz Creator ]
+    G --> H[ CrewAI Accuracy Reviewer ]
+    H --> I{Conditional review route}
+    I -->|Fixable issue, first pass| J[Revise once using reviewer feedback]
+    J --> F
+    I -->|Approved by agents / second pass / escalation| K[LangGraph human_review interrupt]
+    K --> L{Teacher decision}
+    L -->|Reject| M([Rejected - no email])
+    L -->|Approve; exception reason if flagged| N[Resume checkpoint and persist approved state]
+    N --> O[n8n Approval Webhook]
+    O --> P[Check API state is approved]
+    P --> Q[Gmail send to test inbox]
+    Q --> R[Wait 10 seconds]
+    R --> S[Search separate recipient inbox]
+    S --> T{Message ID found?}
+    T -->|Yes| U[API records verified_received]
+    T -->|No| V[API records sent_not_verified]
+    U --> W([Submission evidence: message ID + received status])
+    V --> X([Investigate; do not claim verified delivery])

@@ -1,0 +1,327 @@
+{
+  "name": "StudyMate AI - RAG Quiz Generation, Teacher Approval and Verified Email",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studymate-generate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1101",
+      "name": "Generate Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-920, -300],
+      "webhookId": "studymate-generate-webhook"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/api/generate",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": { "timeout": 300000 }
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1102",
+      "name": "Generate with StudyMate API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-660, -300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/api/n8n/events",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { request_id: $node['Generate with StudyMate API'].json.request_id, event_type: 'n8n_generation_triggered', details: { status: $node['Generate with StudyMate API'].json.status, topic: $node['Generate with StudyMate API'].json.state.topic } } }}",
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1103",
+      "name": "Log Generation in Application",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-400, -300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $node['Generate with StudyMate API'].json }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1104",
+      "name": "Return Pending Approval Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [-140, -300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studymate-approval",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1201",
+      "name": "Teacher Approval Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-920, 220],
+      "webhookId": "studymate-approval-webhook"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://host.docker.internal:8000/api/requests/' + $json.body.request_id }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1202",
+      "name": "Fetch Request State",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-660, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c2b54aa7-96a7-44d7-9b20-83a9c2f77101",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "approved",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1203",
+      "name": "Is Human Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-400, 220]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://host.docker.internal:8000/api/requests/' + $node['Teacher Approval Webhook'].json.body.request_id + '/email-payload' }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1204",
+      "name": "Get Approved Email Payload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, 80]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "emailType": "text",
+        "message": "={{ $json.email_body }}",
+        "options": { "appendAttribution": false }
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1205",
+      "name": "Gmail Send Approved Quiz",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [120, 80],
+      "notesInFlow": true,
+      "notes": "Choose the Gmail Sender credential after importing. This sends only after the API confirms human approval."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:8000/api/requests/' + $node['Teacher Approval Webhook'].json.body.request_id + '/email-sent' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { message_id: $node['Gmail Send Approved Quiz'].json.id || 'sent-no-provider-id' } }}",
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1206",
+      "name": "Record Email Send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [380, 80]
+    },
+    {
+      "parameters": { "amount": 10, "unit": "seconds" },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1207",
+      "name": "Wait Before Inbox Check",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [640, 80],
+      "webhookId": "studymate-receipt-wait"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 10,
+        "filters": {
+          "q": "={{ 'in:inbox to:' + $node['Get Approved Email Payload'].json.email_to + ' subject:\"' + $node['Get Approved Email Payload'].json.email_subject + '\" newer_than:1d' }}"
+        },
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1208",
+      "name": "Search Recipient Test Inbox",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [900, 80],
+      "alwaysOutputData": true,
+      "notesInFlow": true,
+      "notes": "Choose the Gmail Test Inbox credential (the actual recipient account), not merely the sender credential. This inbox search verifies receipt."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c2b54aa7-96a7-44d7-9b20-83a9c2f77102",
+              "leftValue": "={{ $json.id || '' }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1209",
+      "name": "Was Email Received?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1160, 80]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:8000/api/requests/' + $node['Teacher Approval Webhook'].json.body.request_id + '/email-receipt' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { message_id: $json.id } }}",
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1210",
+      "name": "Mark Receipt Verified",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, -20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:8000/api/requests/' + $node['Teacher Approval Webhook'].json.body.request_id + '/email-unverified' }}",
+        "options": {}
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1211",
+      "name": "Record Receipt Not Verified",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, 180]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { request_id: $node['Teacher Approval Webhook'].json.body.request_id, email_status: 'verified_received', inbox_message_id: $node['Search Recipient Test Inbox'].json.id } }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1212",
+      "name": "Respond Receipt Verified",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1680, -20]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { request_id: $node['Teacher Approval Webhook'].json.body.request_id, email_status: 'sent_not_verified', message: 'Send node ran, but the message was not found in the configured recipient inbox. Check the inbox credential and search query.' } }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1213",
+      "name": "Respond Not Verified",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1680, 180]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { request_id: $node['Teacher Approval Webhook'].json.body.request_id, status: 'not_approved', message: 'Email blocked because the application did not record teacher approval.' } }}",
+        "options": { "responseCode": 403 }
+      },
+      "id": "0a9adca2-5b74-4a14-9dd2-1e7c9a9f1214",
+      "name": "Respond Approval Required",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [-140, 360]
+    }
+  ],
+  "connections": {
+    "Generate Webhook": {
+      "main": [[{ "node": "Generate with StudyMate API", "type": "main", "index": 0 }]]
+    },
+    "Generate with StudyMate API": {
+      "main": [[{ "node": "Log Generation in Application", "type": "main", "index": 0 }]]
+    },
+    "Log Generation in Application": {
+      "main": [[{ "node": "Return Pending Approval Result", "type": "main", "index": 0 }]]
+    },
+    "Teacher Approval Webhook": {
+      "main": [[{ "node": "Fetch Request State", "type": "main", "index": 0 }]]
+    },
+    "Fetch Request State": {
+      "main": [[{ "node": "Is Human Approved?", "type": "main", "index": 0 }]]
+    },
+    "Is Human Approved?": {
+      "main": [
+        [{ "node": "Get Approved Email Payload", "type": "main", "index": 0 }],
+        [{ "node": "Respond Approval Required", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get Approved Email Payload": {
+      "main": [[{ "node": "Gmail Send Approved Quiz", "type": "main", "index": 0 }]]
+    },
+    "Gmail Send Approved Quiz": {
+      "main": [[{ "node": "Record Email Send", "type": "main", "index": 0 }]]
+    },
+    "Record Email Send": {
+      "main": [[{ "node": "Wait Before Inbox Check", "type": "main", "index": 0 }]]
+    },
+    "Wait Before Inbox Check": {
+      "main": [[{ "node": "Search Recipient Test Inbox", "type": "main", "index": 0 }]]
+    },
+    "Search Recipient Test Inbox": {
+      "main": [[{ "node": "Was Email Received?", "type": "main", "index": 0 }]]
+    },
+    "Was Email Received?": {
+      "main": [
+        [{ "node": "Mark Receipt Verified", "type": "main", "index": 0 }],
+        [{ "node": "Record Receipt Not Verified", "type": "main", "index": 0 }]
+      ]
+    },
+    "Mark Receipt Verified": {
+      "main": [[{ "node": "Respond Receipt Verified", "type": "main", "index": 0 }]]
+    },
+    "Record Receipt Not Verified": {
+      "main": [[{ "node": "Respond Not Verified", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "studymate-ai-workflow-v1",
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}
